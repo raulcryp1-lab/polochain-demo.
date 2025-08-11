@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <link rel="preconnect" href="https://unpkg.com">
+    <link rel="preconnect" href="https://images.unsplash.com">
+
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PoloChain · Demo MVP</title>
+    <meta name="description" content="PoloChain: identidad por iris, historial en blockchain y marketplace para caballos de polo. Demo interactiva estilo startup." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50' fill='%236b4f3a'/%3E%3Ctext x='50' y='60' text-anchor='middle' font-size='60' fill='white' font-family='serif'%3EP%3C/text%3E%3C/svg%3E">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/framer-motion@10.18.0/dist/framer-motion.umd.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+      :root {
+        --cuero: #6b4f3a;
+        --dorado: #c9a227;
+        --crema: #f7f3ef;
+        --negro: #111;
+      }
+      body { background: var(--crema); font-family: 'Inter', system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
+      .font-serif { font-family: 'Playfair Display', Georgia, 'Times New Roman', serif; }
+      .glass { background: rgba(255,255,255,0.75); backdrop-filter: blur(10px); }
+      .grad-hero { background: radial-gradient(1200px 600px at 20% -10%, rgba(201,162,39,.25), transparent 60%), radial-gradient(1200px 600px at 100% 0%, rgba(107,79,58,.18), transparent 60%); }
+      .shine { position: relative; overflow: hidden; }
+      .shine::after{ content:''; position:absolute; inset:auto -60% 0 -60%; height:140%; transform: rotate(15deg); background: linear-gradient(90deg, transparent, rgba(255,255,255,.25), transparent); animation: shine 8s linear infinite; }
+      @keyframes shine { from{ left:-80% } to{ left:100% } }
+      html { scroll-behavior: smooth; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useState, useMemo, useEffect, useRef } = React;
+      const { motion, AnimatePresence } = window['framer-motion'];
+
+      const imgs = {
+        hero: "https://images.unsplash.com/photo-1463415268136-e52a5af54519?q=80&w=1400&auto=format&fit=crop",
+        polo1: "https://images.unsplash.com/photo-1521119989659-a83eee488004?q=80&w=1200&auto=format&fit=crop",
+        polo2: "https://images.unsplash.com/photo-1540575467063-178a50c2df87?q=80&w=1200&auto=format&fit=crop",
+        polo3: "https://images.unsplash.com/photo-1459603677915-a62079ffd002?q=80&w=1200&auto=format&fit=crop"
+      };
+
+      const Card = ({ children, className = "" }) => (
+        <div className={"bg-white rounded-2xl shadow-sm ring-1 ring-black/5 p-5 " + className}>{children}</div>
+      );
+
+      const Section = ({ id, title, kicker, children }) => (
+        <section id={id} className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+          <div className="mb-6">
+            {kicker && <div className="uppercase tracking-widest text-xs text-neutral-500 mb-2">{kicker}</div>}
+            <h2 className="text-2xl md:text-4xl font-serif tracking-tight text-[var(--cuero)]">{title}</h2>
+          </div>
+          <div className="text-[#222]/90 leading-relaxed text-base md:text-lg">{children}</div>
+        </section>
+      );
+
+      const StepBadge = ({ n, active, done }) => (
+        <div className={"flex items-center justify-center w-8 h-8 rounded-full text-sm font-semibold " + (done ? "bg-[var(--cuero)] text-white" : active ? "bg-[var(--dorado)] text-black" : "bg-neutral-200 text-neutral-700")} aria-label={"Paso " + n}>
+          {done ? "✓" : n}
+        </div>
+      );
+
+      const Progress = ({ step, total }) => {
+        const pct = Math.round(((step - 1) / (total - 1)) * 100);
+        return (
+          <div className="w-full">
+            <div className="h-1.5 bg-neutral-200 rounded-full overflow-hidden">
+              <div className="h-full bg-[var(--cuero)]" style={{ width: pct + "%" }} />
+            </div>
+            <div className="mt-2 text-xs text-neutral-600">Progreso: {pct}%</div>
+          </div>
+        );
+      };
+
+      const MOCK_HORSE = { nombre: "Luna Brava", edad: 6, raza: "Polo Argentino", propietario: "Estancia La Doma", foto: "" };
+      const MOCK_HISTORIAL = {
+        salud: [
+          { fecha: "2025-02-10", item: "Vacuna Influenza Equina", estado: "Aplicada" },
+          { fecha: "2025-05-02", item: "Desparasitación", estado: "Completada" },
+        ],
+        deportivo: [
+          { fecha: "2024-11-20", torneo: "Abierto del Interior", resultado: "Semifinal" },
+          { fecha: "2025-03-15", torneo: "Copa Primavera", resultado: "Ganado" },
+        ],
+      };
+      const MOCK_MARKET = { precioSugeridoUSD: 150000, modalidad: "Venta / Leasing", ratingIA: 4.5 };
+
+      const IrisScan = ({ onComplete }) => {
+        const [progress, setProgress] = useState(0);
+        const [running, setRunning] = useState(false);
+        useEffect(() => {
+          let id;
+          if (running && progress < 100) id = setInterval(() => setProgress((p) => Math.min(100, p + Math.random() * 13)), 250);
+          if (progress >= 100) { onComplete(); setRunning(false); }
+          return () => clearInterval(id);
+        }, [running, progress]);
+        return (
+          <Card>
+            <div className="flex flex-col items-center gap-4">
+              <motion.div className="w-40 h-40 rounded-full bg-gradient-to-br from-[var(--dorado)]/30 to-[var(--cuero)]/40 grid place-items-center"
+                animate={{ rotate: [0, 360] }} transition={{ duration: 14, repeat: Infinity, ease: "linear" }}>
+                <div className="w-28 h-28 rounded-full bg-white ring-2 ring-[var(--cuero)]/40 grid place-items-center">
+                  <div className="w-16 h-16 rounded-full bg-[var(--cuero)]" />
+                </div>
+              </motion.div>
+              <div className="w-full max-w-sm">
+                <div className="h-2 bg-neutral-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-[var(--dorado)] transition-all" style={{ width: progress + "%" }} />
+                </div>
+                <div className="mt-2 text-sm text-neutral-700 text-center">{Math.round(progress)}% escaneado</div>
+              </div>
+              <button onClick={() => { setProgress(0); setRunning(true); }} className="px-4 py-2 rounded-xl bg-[var(--cuero)] text-white hover:brightness-110">{running ? "Escaneando…" : "Iniciar escaneo de iris"}</button>
+              <p className="text-xs text-neutral-600">Simulación visual. Validación ficticia contra blockchain.</p>
+            </div>
+          </Card>
+        );
+      };
+
+      const Counter = ({ to = 0, label }) => {
+        const [n, setN] = useState(0);
+        useEffect(() => {
+          const start = performance.now();
+          const dur = 1200;
+          const tick = (t) => {
+            const p = Math.min(1, (t - start) / dur);
+            setN(Math.floor(p * to));
+            if (p < 1) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }, [to]);
+        return (
+          <div className="text-center">
+            <div className="text-3xl font-semibold text-[var(--cuero)]">{n.toLocaleString()}</div>
+            <div className="text-xs text-neutral-600">{label}</div>
+          </div>
+        );
+      };
+
+      const LogoMarquee = () => (
+        <div className="overflow-hidden py-6">
+          <div className="flex gap-12 items-center animate-[scroll_25s_linear_infinite]" style={{whiteSpace:'nowrap'}}>
+            {["Asociación Polo", "Stud Book", "Cabañas", "Criadores", "Clubes"].map((x,i)=>(
+              <div key={i} className="px-4 py-2 rounded-xl glass ring-1 ring-black/10 text-sm">{x}</div>
+            ))}
+          </div>
+          <style>{`@keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }`}</style>
+        </div>
+      );
+
+      const Gallery = () => (
+        <div className="grid md:grid-cols-3 gap-4">
+          {[imgs.polo1, imgs.polo2, imgs.polo3].map((src,i)=>(
+            <motion.div key={i} whileHover={{ y: -6, scale: 1.02 }} className="rounded-2xl overflow-hidden shadow ring-1 ring-black/10 shine">
+              <img src={src} alt="polo" className="w-full h-64 object-cover" />
+            </motion.div>
+          ))}
+        </div>
+      );
+
+      const DemoWizard = () => {
+        const totalSteps = 5;
+        const [step, setStep] = useState(1);
+        const [horse, setHorse] = useState(MOCK_HORSE);
+        const [historial, setHistorial] = useState(MOCK_HISTORIAL);
+        const [market, setMarket] = useState(MOCK_MARKET);
+        const [irisOK, setIrisOK] = useState(false);
+
+        const payload = useMemo(() => ({
+          horse, iris: { verified: irisOK, hash: irisOK ? "0xPOLO-IRIS-OK" : null }, historial, market, timestamp: new Date().toISOString()
+        }), [horse, historial, market, irisOK]);
+
+        const canNext = () => {
+          if (step === 1) return horse.nombre && horse.raza && horse.propietario;
+          if (step === 2) return irisOK;
+          return true;
+        };
+
+        return (
+          <Card>
+            <div className="flex items-center gap-3 mb-6">
+              {[1,2,3,4,5].map((n)=>(<StepBadge key={n} n={n} active={step===n} done={step>n}/>))}
+              <div className="ml-auto w-48"><Progress step={step} total={totalSteps} /></div>
+            </div>
+
+            {step === 1 && (
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="text-xl font-semibold text-[var(--cuero)] mb-3">Paso 1 · Datos del caballo</h3>
+                  <label className="block text-sm mb-1">Nombre</label>
+                  <input className="w-full rounded-xl border border-black/10 px-3 py-2 mb-3" value={horse.nombre} onChange={(e)=>setHorse({...horse, nombre:e.target.value})}/>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm mb-1">Edad</label>
+                      <input type="number" className="w-full rounded-xl border border-black/10 px-3 py-2" value={horse.edad} onChange={(e)=>setHorse({...horse, edad:Number(e.target.value)})}/>
+                    </div>
+                    <div>
+                      <label className="block text-sm mb-1">Raza</label>
+                      <input className="w-full rounded-xl border border-black/10 px-3 py-2" value={horse.raza} onChange={(e)=>setHorse({...horse, raza:e.target.value})}/>
+                    </div>
+                  </div>
+                  <label className="block text-sm mt-3 mb-1">Propietario</label>
+                  <input className="w-full rounded-xl border border-black/10 px-3 py-2" value={horse.propietario} onChange={(e)=>setHorse({...horse, propietario:e.target.value})}/>
+                  <label className="block text-sm mt-3 mb-1">Foto (URL)</label>
+                  <input className="w-full rounded-xl border border-black/10 px-3 py-2" value={horse.foto} onChange={(e)=>setHorse({...horse, foto:e.target.value})} placeholder="https://…"/>
+                </div>
+                <div className="grid gap-3">
+                  <Card>
+                    <div className="flex items-center gap-3">
+                      <div className="w-16 h-16 rounded-lg bg-neutral-200 overflow-hidden">
+                        {horse.foto ? <img src={horse.foto} alt="Prev" className="w-full h-full object-cover"/> : <div className="w-full h-full grid place-items-center text-xs text-neutral-600">Sin foto</div>}
+                      </div>
+                      <div className="text-sm">
+                        <div className="font-medium">Previsualización</div>
+                        <div className="text-neutral-600">Se usará en el perfil del marketplace</div>
+                      </div>
+                    </div>
+                  </Card>
+                  <Card><div className="text-sm text-neutral-700"><div className="font-medium mb-1">Consejo</div>Usá el nombre oficial del Stud Book y datos consistentes.</div></Card>
+                </div>
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="text-xl font-semibold text-[var(--cuero)] mb-3">Paso 2 · Escaneo de iris</h3>
+                  <p className="text-sm text-neutral-700 mb-4">Simulá el proceso de captura y validación. Al 100% el registro queda verificado.</p>
+                  <IrisScan onComplete={()=>setIrisOK(true)} />
+                  {irisOK && <div className="mt-4 text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl p-3">✓ Iris verificado. Hash: 0xPOLO-IRIS-OK</div>}
+                </div>
+                <div>
+                  <Card><div className="text-sm text-neutral-700"><div className="font-medium mb-1">¿Por qué iris?</div>El patrón de iris es único y estable en el tiempo, ideal para identidad animal sin marcas invasivas.</div></Card>
+                </div>
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="text-xl font-semibold text-[var(--cuero)] mb-3">Paso 3 · Historial</h3>
+                  <div className="mb-4">
+                    <div className="font-medium mb-2">Salud</div>
+                    {historial.salud.map((x,i)=>(
+                      <div key={i} className="grid grid-cols-3 gap-2 mb-2 text-sm">
+                        <input className="rounded-xl border border-black/10 px-3 py-2" value={x.fecha} onChange={(e)=>{const c=[...historial.salud]; c[i]={...c[i],fecha:e.target.value}; setHistorial({...historial,salud:c});}}/>
+                        <input className="rounded-xl border border-black/10 px-3 py-2" value={x.item} onChange={(e)=>{const c=[...historial.salud]; c[i]={...c[i],item:e.target.value}; setHistorial({...historial,salud:c});}}/>
+                        <input className="rounded-xl border border-black/10 px-3 py-2" value={x.estado} onChange={(e)=>{const c=[...historial.salud]; c[i]={...c[i],estado:e.target.value}; setHistorial({...historial,salud:c});}}/>
+                      </div>
+                    ))}
+                    <button className="text-sm px-3 py-1.5 rounded-lg ring-1 ring-black/10" onClick={()=>setHistorial(h=>({...h, salud:[...h.salud,{fecha:"", item:"", estado:""}]}))}>+ Agregar fila</button>
+                  </div>
+                  <div className="mb-2">
+                    <div className="font-medium mb-2">Deportivo</div>
+                    {historial.deportivo.map((x,i)=>(
+                      <div key={i} className="grid grid-cols-3 gap-2 mb-2 text-sm">
+                        <input className="rounded-xl border border-black/10 px-3 py-2" value={x.fecha} onChange={(e)=>{const c=[...historial.deportivo]; c[i]={...c[i],fecha:e.target.value}; setHistorial({...historial,deportivo:c});}}/>
+                        <input className="rounded-xl border border-black/10 px-3 py-2" value={x.torneo} onChange={(e)=>{const c=[...historial.deportivo]; c[i]={...c[i],torneo:e.target.value}; setHistorial({...historial,deportivo:c});}}/>
+                        <input className="rounded-xl border border-black/10 px-3 py-2" value={x.resultado} onChange={(e)=>{const c=[...historial.deportivo]; c[i]={...c[i],resultado:e.target.value}; setHistorial({...historial,deportivo:c});}}/>
+                      </div>
+                    ))}
+                    <button className="text-sm px-3 py-1.5 rounded-lg ring-1 ring-black/10" onClick={()=>setHistorial(h=>({...h, deportivo:[...h.deportivo,{fecha:"", torneo:"", resultado:""}]}))}>+ Agregar fila</button>
+                  </div>
+                </div>
+                <div>
+                  <Card><div className="text-sm text-neutral-700"><div className="font-medium mb-1">Buenas prácticas</div>Subí certificados (en producción) y guardá versiones para auditoría. El demo muestra campos editables.</div></Card>
+                </div>
+              </div>
+            )}
+
+            {step === 4 && (
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="text-xl font-semibold text-[var(--cuero)] mb-3">Paso 4 · Marketplace</h3>
+                  <label className="block text-sm mb-1">Precio sugerido (USD)</label>
+                  <input type="number" className="w-full rounded-xl border border-black/10 px-3 py-2 mb-3" value={market.precioSugeridoUSD} onChange={(e)=>setMarket({...market, precioSugeridoUSD:Number(e.target.value)})}/>
+                  <label className="block text-sm mb-1">Modalidad</label>
+                  <input className="w-full rounded-xl border border-black/10 px-3 py-2 mb-3" value={market.modalidad} onChange={(e)=>setMarket({...market, modalidad:e.target.value})}/>
+                  <label className="block text-sm mb-1">Rating IA</label>
+                  <input type="number" step="0.1" className="w-full rounded-xl border border-black/10 px-3 py-2" value={market.ratingIA} onChange={(e)=>setMarket({...market, ratingIA:Number(e.target.value)})}/>
+                </div>
+                <div>
+                  <Card>
+                    <div className="flex gap-4 items-center">
+                      <div className="w-20 h-20 rounded-xl bg-neutral-200 overflow-hidden">{horse.foto ? <img src={horse.foto} alt="Prev" className="w-full h-full object-cover"/> : null}</div>
+                      <div className="text-sm">
+                        <div className="font-medium">{horse.nombre} · {horse.raza}</div>
+                        <div className="text-neutral-700">USD {Number(market.precioSugeridoUSD||0).toLocaleString()}</div>
+                        <div className="text-neutral-600">{market.modalidad} · ⭐ {market.ratingIA}/5</div>
+                      </div>
+                    </div>
+                  </Card>
+                </div>
+              </div>
+            )}
+
+            {step === 5 && (
+              <div>
+                <h3 className="text-xl font-semibold text-[var(--cuero)] mb-3">Paso 5 · Confirmación</h3>
+                <p className="text-sm text-neutral-700 mb-3">Este es el payload que se enviaría a la blockchain / backend.</p>
+                <pre className="bg-neutral-900 text-neutral-100 rounded-xl p-4 text-xs overflow-auto max-h-80">{JSON.stringify(payload, null, 2)}</pre>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button className="px-4 py-2 rounded-xl bg-[var(--cuero)] text-white">Enviar (simulado)</button>
+                  <button className="px-4 py-2 rounded-xl ring-1 ring-black/10" onClick={()=>setStep(1)}>Cargar otro</button>
+                </div>
+                <p className="text-xs text-neutral-600 mt-2">En producción, esto firmaría la transacción y guardaría archivos adjuntos.</p>
+              </div>
+            )}
+
+            <div className="mt-8 flex items-center justify-between">
+              <button className="px-4 py-2 rounded-xl ring-1 ring-black/10 disabled:opacity-40" onClick={()=>setStep((s)=>Math.max(1,s-1))} disabled={step===1}>← Atrás</button>
+              <div className="text-sm text-neutral-600">Paso {step} de {totalSteps}</div>
+              {step < totalSteps ? (
+                <button className="px-4 py-2 rounded-xl bg-[var(--dorado)] text-black disabled:opacity-40" onClick={()=>setStep((s)=>Math.min(totalSteps,s+1))} disabled={!canNext()}>Siguiente →</button>
+              ) : (
+                <button className="px-4 py-2 rounded-xl bg-[var(--cuero)] text-white" onClick={()=>setStep(1)}>Reiniciar</button>
+              )}
+            </div>
+          </Card>
+        );
+      };
+
+      const App = () => {
+        return (
+          <div>
+            <header className="border-b border-black/5 glass sticky top-0 z-10">
+              <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-full bg-[var(--cuero)] grid place-items-center text-white font-serif">P</div>
+                  <div className="font-serif text-lg tracking-tight text-[var(--negro)]">PoloChain</div>
+                </div>
+                <nav className="hidden sm:flex items-center gap-6 text-sm">
+                  <a href="#como-funciona" className="hover:underline">Cómo funciona</a>
+                  <a href="#demo" className="hover:underline">Demo</a>
+                  <a href="#galeria" className="hover:underline">Galería</a>
+                  <a href="#contacto" className="hover:underline">Contacto</a>
+                </nav>
+                <a href="#demo" className="px-3 py-2 rounded-xl bg-[var(--dorado)] text-black text-sm font-medium">Probar demo</a>
+              </div>
+            </header>
+
+            {/* HERO */}
+            <section className="grad-hero relative overflow-hidden">
+              <div className="absolute inset-0 -z-10">
+                <img src={imgs.hero} alt="polo" className="w-full h-[60vh] md:h-[72vh] object-cover opacity-70" />
+              </div>
+              <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24">
+                <div className="max-w-2xl glass rounded-3xl p-6 md:p-8">
+                  <h1 className="text-3xl md:text-6xl font-serif leading-tight text-[var(--negro)]">El futuro del polo es transparente</h1>
+                  <p className="mt-4 text-[var(--negro)]/80 text-lg">Identidad por <strong>iris</strong>, historial en <strong>blockchain</strong> y <strong>marketplace</strong> listo para operar.</p>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <a href="#demo" className="px-5 py-3 rounded-xl bg-[var(--cuero)] text-white">Probar demo</a>
+                    <a href="#como-funciona" className="px-5 py-3 rounded-xl bg-white/80 ring-1 ring-black/10">Ver cómo funciona</a>
+                  </div>
+                  <div className="mt-8 grid grid-cols-3 gap-4">
+                    <Counter to={1200} label="Registros simulados" />
+                    <Counter to={48} label="Clubes interesados" />
+                    <Counter to={5} label="Pilotos activos" />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <Section id="como-funciona" title="Cómo funciona" kicker="Producto">
+              <div className="grid md:grid-cols-3 gap-4">
+                {[
+                  { t: "Identidad única", d: "Escaneo de iris no invasivo para evitar fraude de identidad." },
+                  { t: "Historial inmutable", d: "Salud y logros firmados y trazables en blockchain." },
+                  { t: "Listo para vender", d: "Perfil público con precio sugerido por IA." }
+                ].map((x,i)=>(
+                  <Card key={i}><div className="text-lg font-medium mb-1">{x.t}</div><div className="text-sm text-neutral-700">{x.d}</div></Card>
+                ))}
+              </div>
+              <LogoMarquee />
+            </Section>
+
+            <Section id="demo" title="Demo paso a paso" kicker="Interactivo">
+              <DemoWizard />
+            </Section>
+
+            <Section id="galeria" title="Galería" kicker="Visual">
+              <Gallery />
+            </Section>
+
+            <Section id="contacto" title="Contacto" kicker="Siguiente paso">
+              <Card>
+                <div className="grid md:grid-cols-2 gap-4 items-center">
+                  <div>
+                    <div className="font-medium">¿Querés un dominio propio y logo?</div>
+                    <div className="text-sm text-neutral-700">Te lo dejo online hoy mismo con Netlify / GitHub Pages.</div>
+                  </div>
+                  <div className="md:justify-self-end">
+                    <a href="#demo" className="px-4 py-2 rounded-xl bg-[var(--cuero)] text-white">Probar demo</a>
+                  </div>
+                </div>
+              </Card>
+            </Section>
+
+            <footer className="py-10 text-center text-xs text-neutral-600">© 2025 PoloChain · Demo MVP</footer>
+          </div>
+        );
+      };
+
+      const root = ReactDOM.createRoot(document.getElementById("root"));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
